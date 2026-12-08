@@ -7,7 +7,7 @@ import shlex
 import tempfile
 
 from .effects import AUDIO_EFFECTS, VIDEO_EFFECTS, build_effects
-from .utils import ClaudeCutError, default_font, run_ffmpeg, safe_filter_path
+from .utils import Cancelled, ClaudeCutError, default_font, run_ffmpeg, safe_filter_path
 
 AFMT = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
 
@@ -105,12 +105,26 @@ class Renderer:
         vf = ["setpts=PTS-STARTPTS"]
         if c["speed"] != 1.0:
             vf.append(f"setpts=PTS/{c['speed']}")
-        vf += self.fit_filters(c["fit"])
+        src = f"{idx}:v"
+        if c["fit"] == "blur":
+            # Fond flouté (format vertical depuis du 16:9) : image entière au centre,
+            # la même image agrandie et floutée derrière.
+            W, H = self.W, self.H
+            pre = self.chain(src, vf, "p")
+            a, b, bg, fg, mix = (self.label("p") for _ in range(5))
+            self.graph.append(f"[{pre}]split=2[{a}][{b}]")
+            self.graph.append(f"[{a}]scale={W // 4}:{H // 4}:force_original_aspect_ratio=increase,"
+                              f"crop={W // 4}:{H // 4},boxblur=8:2,scale={W}:{H},setsar=1[{bg}]")
+            self.graph.append(f"[{b}]scale={W}:{H}:force_original_aspect_ratio=decrease,setsar=1[{fg}]")
+            self.graph.append(f"[{bg}][{fg}]overlay=(W-w)/2:(H-h)/2[{mix}]")
+            src, vf = mix, []
+        else:
+            vf += self.fit_filters(c["fit"])
         vf += [f"fps={self.fps:g}", "format=yuv420p"]
         vf += build_effects(c.get("effects"), VIDEO_EFFECTS, self.ctx(dur, f"c{i}"))
         vf += [f"trim=duration={dur:.3f}", "setpts=PTS-STARTPTS", "format=yuv420p",
                "setsar=1", "settb=AVTB"]
-        v = self.chain(f"{idx}:v", vf, "v")
+        v = self.chain(src, vf, "v")
 
         if c["_info"].get("has_audio") and not c["mute"]:
             af = ["asetpts=PTS-STARTPTS"] + _atempo_chain(c["speed"]) + [AFMT]
@@ -398,7 +412,8 @@ class Renderer:
 
 
 def render(tl: dict, out_path: str | None = None, preview: bool = False, scale: float | None = None,
-           range_start=None, range_end=None, dry_run: bool = False, verbose: bool = False) -> str:
+           range_start=None, range_end=None, dry_run: bool = False, verbose: bool = False,
+           progress=None) -> str:
     scale = scale if scale is not None else (0.5 if preview else 1.0)
     r = Renderer(tl, scale=scale)
     args = r.build(out_path, preview=preview, range_start=range_start, range_end=range_end)
@@ -408,7 +423,11 @@ def render(tl: dict, out_path: str | None = None, preview: bool = False, scale: 
                 + " ".join(shlex.quote(a) for a in args))
     os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
     try:
-        run_ffmpeg(args, verbose=verbose, cwd=r.workdir)
+        span = (float(range_end) if range_end is not None else tl["duration"]) - (
+            float(range_start) if range_start is not None else 0.0)
+        run_ffmpeg(args, verbose=verbose, cwd=r.workdir, progress=progress, total=span)
+    except Cancelled:
+        raise
     except ClaudeCutError as e:
         raise ClaudeCutError(f"{e}\n\nAstuce : `claudecut render <timeline> --dry-run` affiche la "
                              "commande FFmpeg complète pour diagnostiquer.") from None

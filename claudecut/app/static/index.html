@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monteur claudecut</title>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%23e5484d'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="tally" aria-hidden="true"></span>Monteur</div>
+  <label class="sr" for="project-select">Projet</label>
+  <select id="project-select"></select>
+  <button id="btn-new-project" class="ghost">Nouveau projet</button>
+  <div class="spacer"></div>
+  <div id="topstatus" class="muted"></div>
+</header>
+
+<!-- Aucun projet -->
+<section id="view-empty" class="center-view" hidden>
+  <h1>Votre premier montage</h1>
+  <p class="muted">Donnez un nom au projet, puis ajoutez la vidéo à monter.</p>
+  <form id="form-first-project" class="row">
+    <input id="first-project-name" placeholder="Ex. ARK #9" required>
+    <button class="primary">Créer le projet</button>
+  </form>
+</section>
+
+<!-- Projet sans vidéo -->
+<section id="view-import" class="center-view" hidden>
+  <h1>Ajoutez la vidéo à monter</h1>
+  <div id="dropzone" class="dropzone" tabindex="0">
+    <p><strong>Glissez votre fichier ici</strong><br><span class="muted">ou cliquez pour le choisir (MP4, MOV, MKV…)</span></p>
+    <input id="file-input" type="file" accept="video/*" hidden>
+    <div id="upload-progress" class="progress" hidden><div></div></div>
+  </div>
+  <p class="muted small">Fichier très lourd ? Indiquez plutôt son emplacement sur le PC : il sera utilisé sans être copié.</p>
+  <form id="form-path" class="row">
+    <input id="path-input" placeholder="C:\Users\…\Videos\mon-live.mp4">
+    <button class="ghost">Utiliser ce fichier</button>
+  </form>
+</section>
+
+<!-- Éditeur -->
+<main id="view-editor" class="editor" hidden>
+
+  <!-- Colonne IA -->
+  <aside class="col col-ai">
+    <section class="panel">
+      <h2>1. Analyse</h2>
+      <p class="muted small" id="source-name"></p>
+      <ul class="checks">
+        <li id="chk-loud">Volume sonore</li>
+        <li id="chk-trans">Parole transcrite</li>
+      </ul>
+      <label class="check"><input type="checkbox" id="opt-transcribe" checked> Transcrire la parole<span class="hint muted small">Meilleur montage et sous-titres possibles, mais plus lent (environ 20 min par heure de vidéo).</span></label>
+      <label class="field">Précision
+        <select id="opt-model">
+          <option value="base">Rapide</option>
+          <option value="small" selected>Équilibrée</option>
+          <option value="medium">Précise (lent)</option>
+        </select>
+      </label>
+      <button id="btn-analyze" class="primary wide">Analyser la vidéo</button>
+    </section>
+
+    <section class="panel">
+      <h2>2. Montage automatique</h2>
+      <div class="seg" role="radiogroup" aria-label="Type de montage" id="opt-mode">
+        <button role="radio" data-v="bestof" aria-checked="true">Best-of</button>
+        <button role="radio" data-v="derush" aria-checked="false">Derush</button>
+        <button role="radio" data-v="shorts" aria-checked="false">Shorts</button>
+      </div>
+      <p class="muted small" id="mode-help"></p>
+      <label class="field" id="field-target">Durée visée <output id="target-out">10 min</output>
+        <input type="range" id="opt-target" min="2" max="30" value="10">
+      </label>
+      <div class="seg" role="radiogroup" aria-label="Rythme" id="opt-style">
+        <button role="radio" data-v="dynamique" aria-checked="true">Dynamique</button>
+        <button role="radio" data-v="doux" aria-checked="false">Posé</button>
+      </div>
+      <label class="field" id="field-format">Format
+        <select id="opt-format">
+          <option value="16:9">YouTube 16:9</option>
+          <option value="9:16">Vertical 9:16</option>
+          <option value="1:1">Carré 1:1</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="opt-captions"> Sous-titres automatiques</label>
+      <button id="btn-auto" class="primary wide">Monter automatiquement</button>
+    </section>
+
+    <section class="panel grow">
+      <h2>Chercher dans la parole</h2>
+      <input id="search" type="search" placeholder="Ex. « dinguerie », « je suis mort »">
+      <ol id="search-results" class="results"></ol>
+    </section>
+  </aside>
+
+  <!-- Colonne centrale : lecteur -->
+  <section class="col col-player">
+    <div class="player-wrap">
+      <video id="video" preload="metadata" playsinline></video>
+      <div id="caption-line" class="caption-line" aria-live="off"></div>
+    </div>
+    <div class="transport">
+      <button data-act="back5" title="Reculer de 5 s (J)">−5 s</button>
+      <button data-act="play" id="btn-play" class="play" title="Lecture / pause (Espace)">Lire</button>
+      <button data-act="fwd5" title="Avancer de 5 s (L)">+5 s</button>
+      <span class="tc"><span id="tc-cur">0:00:00</span> <span class="muted">/ <span id="tc-dur">0:00:00</span></span></span>
+      <div class="spacer"></div>
+      <button data-act="in" class="mark in" title="Point d'entrée (I)">Entrée <kbd>I</kbd></button>
+      <button data-act="out" class="mark out" title="Point de sortie (O)">Sortie <kbd>O</kbd></button>
+      <button data-act="add" class="primary" title="Ajouter l'extrait au montage (A)">Ajouter l'extrait <kbd>A</kbd></button>
+    </div>
+    <div class="marks muted small" id="marks">Placez une entrée et une sortie pour créer un extrait.</div>
+
+    <div class="strip">
+      <div class="strip-label"><span>Tout le live</span><span class="muted small">Clic pour aller à un moment. En jaune : les extraits du montage.</span></div>
+      <canvas id="overview" height="74"></canvas>
+    </div>
+    <div class="strip">
+      <div class="strip-label"><span>Autour de la tête de lecture</span><span class="muted small">±45 s</span></div>
+      <canvas id="detail" height="56"></canvas>
+    </div>
+  </section>
+
+  <!-- Colonne montage -->
+  <aside class="col col-montage">
+    <div class="montage-head">
+      <label class="sr" for="montage-select">Montage</label>
+      <select id="montage-select"></select>
+      <button id="btn-new-montage" class="ghost small" title="Créer un montage vide">Nouveau</button>
+      <button id="btn-del-montage" class="ghost small danger" title="Supprimer ce montage">Supprimer</button>
+    </div>
+    <div class="montage-stats"><span id="m-count">0 extrait</span><span id="m-dur" class="tc">0:00</span><span id="m-saved" class="muted small"></span></div>
+
+    <details class="panel settings">
+      <summary>Titre, fin et habillage</summary>
+      <label class="field">Titre d'intro <input id="m-title" placeholder="Laisser vide pour aucun titre"></label>
+      <label class="field">Sous-titre d'intro <input id="m-subtitle" placeholder="Ex. ARK Survival Ascended #8"></label>
+      <label class="field">Texte de fin <input id="m-outro"></label>
+      <label class="field">Sous-texte de fin <input id="m-outro-sub"></label>
+      <div class="row2">
+        <label class="field">Format
+          <select id="m-format"><option value="16:9">16:9</option><option value="9:16">9:16</option><option value="1:1">1:1</option></select>
+        </label>
+        <label class="field">Qualité
+          <select id="m-res"><option value="720">720p</option><option value="1080">1080p</option></select>
+        </label>
+      </div>
+      <label class="check"><input type="checkbox" id="m-captions"> Sous-titres <span class="muted" id="m-captions-help"></span></label>
+      <div class="music">
+        <span>Musique de fond</span>
+        <span id="m-music-name" class="muted small">Aucune</span>
+        <label class="ghost small filebtn">Choisir<input type="file" id="m-music-file" accept="audio/*" hidden></label>
+        <button id="m-music-clear" class="ghost small" hidden>Retirer</button>
+        <label class="field">Volume <input type="range" id="m-music-vol" min="5" max="80" value="25"></label>
+      </div>
+    </details>
+
+    <ol id="clips" class="clips"></ol>
+    <p id="clips-empty" class="muted small empty">Aucun extrait. Lancez le montage automatique, ou marquez une entrée et une sortie dans le lecteur.</p>
+
+    <div class="export">
+      <div class="row">
+        <button id="btn-play-montage" class="ghost" title="Enchaîne les extraits dans le lecteur, sans rendu">Lire le montage</button>
+        <button id="btn-preview" class="ghost" title="Rendu rapide en basse résolution">Aperçu rapide</button>
+      </div>
+      <button id="btn-render" class="primary wide">Exporter la vidéo</button>
+      <div id="result" class="result" hidden></div>
+    </div>
+  </aside>
+</main>
+
+<!-- Tâche en cours -->
+<div id="jobbar" class="jobbar" hidden>
+  <div class="jobbar-text"><strong id="job-title"></strong> <span id="job-msg" class="muted"></span></div>
+  <div class="progress"><div id="job-progress"></div></div>
+  <button id="job-cancel" class="ghost small">Annuler</button>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+
+<template id="tpl-clip">
+  <li class="clip">
+    <div class="clip-top">
+      <span class="num"></span>
+      <img class="thumb" alt="" loading="lazy">
+      <div class="clip-times">
+        <button class="linkish t-in" title="Aller à l'entrée"></button>
+        <span class="muted">→</span>
+        <button class="linkish t-out" title="Aller à la sortie"></button>
+        <span class="dur muted"></span>
+        <p class="said muted small"></p>
+      </div>
+    </div>
+    <div class="clip-tools">
+      <button class="ghost small a-play" title="Lire cet extrait">Lire</button>
+      <button class="ghost small a-setin" title="Mettre l'entrée à la tête de lecture">Entrée ici</button>
+      <button class="ghost small a-setout" title="Mettre la sortie à la tête de lecture">Sortie ici</button>
+      <span class="spacer"></span>
+      <button class="ghost small icon a-up" title="Monter" aria-label="Monter">▲</button>
+      <button class="ghost small icon a-down" title="Descendre" aria-label="Descendre">▼</button>
+      <button class="ghost small icon danger a-del" title="Retirer l'extrait" aria-label="Retirer">✕</button>
+    </div>
+    <div class="clip-fx">
+      <label class="check"><input type="checkbox" class="f-zoom"> Zoom</label>
+      <label>Transition
+        <select class="f-trans">
+          <option value="">Coupe franche</option>
+          <option value="fade">Fondu</option>
+          <option value="fadeblack">Fondu au noir</option>
+          <option value="slideleft">Glissement</option>
+          <option value="zoomin">Zoom</option>
+          <option value="circleopen">Cercle</option>
+          <option value="pixelize">Pixels</option>
+        </select>
+      </label>
+      <label>Vitesse
+        <select class="f-speed">
+          <option value="0.5">×0,5</option><option value="1" selected>×1</option>
+          <option value="1.5">×1,5</option><option value="2">×2</option>
+        </select>
+      </label>
+    </div>
+    <input class="f-text" placeholder="Texte gag (en jaune, fin d'extrait)">
+    <input class="f-chapter" placeholder="Titre de chapitre ou accroche (en haut)">
+  </li>
+</template>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

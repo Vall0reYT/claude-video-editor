@@ -20,3 +20,6 @@ claudecut = "claudecut.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["claudecut*"]
+
+[tool.setuptools.package-data]
+"claudecut.app" = ["static/*"]

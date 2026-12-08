@@ -145,8 +145,8 @@ def _norm_clip(c, i, base) -> dict:
         c["_info"] = {"has_audio": False}
 
     c.setdefault("fit", "contain")
-    if c["fit"] not in ("contain", "cover", "stretch"):
-        raise ClaudeCutError(f"{where} : fit doit être contain, cover ou stretch.")
+    if c["fit"] not in ("contain", "cover", "stretch", "blur"):
+        raise ClaudeCutError(f"{where} : fit doit être contain, cover, stretch ou blur.")
     c["volume"] = float(c.get("volume", 1.0))
     c["mute"] = bool(c.get("mute", False))
 

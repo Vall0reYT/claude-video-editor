@@ -130,7 +130,16 @@ def default_font() -> str | None:
     return None
 
 
-def run_ffmpeg(args: list[str], verbose: bool = False, cwd: str | None = None) -> subprocess.CompletedProcess:
+class Cancelled(ClaudeCutError):
+    """Tâche annulée par l'utilisateur."""
+
+
+def run_ffmpeg(args: list[str], verbose: bool = False, cwd: str | None = None,
+               progress=None, total: float | None = None) -> subprocess.CompletedProcess:
+    """Lance FFmpeg. Si `progress` est fourni (fonction recevant une fraction 0..1 et
+    renvoyant False pour annuler), la progression est lue via `-progress`."""
+    if progress is not None and total:
+        return _run_ffmpeg_progress(args, cwd, progress, total)
     cmd = ["ffmpeg", "-hide_banner", "-y"] + args
     if not verbose:
         cmd[1:1] = ["-loglevel", "error", "-stats"]
@@ -140,6 +149,37 @@ def run_ffmpeg(args: list[str], verbose: bool = False, cwd: str | None = None) -
         tail = "\n".join(l if len(l) < 400 else l[:400] + " …" for l in err[-12:])
         raise ClaudeCutError(f"FFmpeg a échoué (code {res.returncode}) :\n{tail}")
     return res
+
+
+def _run_ffmpeg_progress(args, cwd, progress, total):
+    import threading
+    cmd = ["ffmpeg", "-hide_banner", "-y", "-loglevel", "error", "-nostats",
+           "-progress", "pipe:1"] + args
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                            cwd=cwd, encoding="utf-8", errors="replace")
+    err_lines: list[str] = []
+    t = threading.Thread(target=lambda: err_lines.extend(proc.stderr), daemon=True)
+    t.start()
+    cancelled = False
+    for line in proc.stdout:
+        if line.startswith("out_time=") and "N/A" not in line:
+            try:
+                cur = parse_time(line.split("=", 1)[1].strip())
+            except ValueError:
+                continue
+            if progress(min(1.0, max(0.0, cur / total))) is False:
+                cancelled = True
+                proc.kill()
+                break
+    proc.wait()
+    t.join(timeout=2)
+    if cancelled:
+        raise Cancelled("Tâche annulée.")
+    if proc.returncode != 0:
+        tail = "\n".join(l.rstrip()[:400] for l in err_lines[-12:])
+        raise ClaudeCutError(f"FFmpeg a échoué (code {proc.returncode}) :\n{tail}")
+    progress(1.0)
+    return subprocess.CompletedProcess(cmd, 0, "", "".join(err_lines))
 
 
 def safe_filter_path(path: str, workdir: str, name: str) -> str:

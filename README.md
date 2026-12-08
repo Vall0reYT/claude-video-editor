@@ -30,6 +30,26 @@ pip install -e .
 pip install -e .[transcribe]
 ```
 
+## L'application de montage (interface + IA gratuite hors ligne)
+
+Double-cliquez sur **`Lancer-Monteur.bat`** (Windows), ou lancez `claudecut app`.
+Le monteur s'ouvre dans votre navigateur ; tout reste sur votre PC.
+
+1. **Créez un projet** et ajoutez la vidéo (glisser-déposer, ou chemin du fichier
+   pour les très gros lives : il est utilisé sans copie).
+2. **Analysez** : volume sonore seconde par seconde (rapide), et en option la
+   transcription de la parole (plus lent, nécessite `pip install faster-whisper`).
+3. **Montage automatique**, sans IA payante ni internet :
+   - *Best-of* : les moments les plus forts (pics de volume, mots de réaction,
+     « non non non ! »…) jusqu'à la durée visée, avec intro, outro, zooms et textes ;
+   - *Derush* : toute la vidéo sans les blancs (jump cuts) ;
+   - *Shorts* : 3 extraits verticaux avec fond flouté, accroche et gros sous-titres.
+4. **Retouchez** : lecteur avec sismographe du live (extraits retenus en jaune),
+   entrée/sortie au clavier (`I`, `O`, `A` pour ajouter, `J`/`L` ±5 s, flèches ±1 s),
+   réordonner, zoom, transition, vitesse, texte gag, chapitre, musique avec ducking,
+   recherche dans ce qui a été dit, « Lire le montage » sans attendre de rendu.
+5. **Exportez** : aperçu rapide ou vidéo finale, avec barre de progression.
+
 ## Utilisation avec Claude (Claude Code)
 
 1. Ouvrez le dépôt avec Claude Code (`claude` dans le dossier).
@@ -89,6 +109,7 @@ Référence complète : [`docs/TIMELINE.md`](docs/TIMELINE.md).
 | `claudecut preview <timeline>` | Rendu rapide demi-résolution (`--start/--end` pour un passage) |
 | `claudecut render <timeline>` | Rendu final (`--dry-run` pour voir la commande FFmpeg) |
 | `claudecut effects` | Liste des effets et transitions |
+| `claudecut app` | Ouvre l'application de montage dans le navigateur |
 
 ## Ce qui est disponible
 

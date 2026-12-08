@@ -9,7 +9,7 @@ import re
 import subprocess
 import tempfile
 
-from .utils import ClaudeCutError, default_font, fmt_time, probe, run_ffmpeg, safe_filter_path
+from .utils import Cancelled, ClaudeCutError, default_font, fmt_time, probe, run_ffmpeg, safe_filter_path
 
 
 def _ffmpeg_stderr(args: list[str]) -> str:
@@ -165,7 +165,7 @@ def _progress(done: float, total: float, t0: float) -> None:
 
 
 def transcribe(path: str, out_prefix: str, model: str = "small", language: str | None = None,
-               max_chars: int = 42, chunk_minutes: float = 20) -> dict:
+               max_chars: int = 42, chunk_minutes: float = 20, on_progress=None) -> dict:
     """Transcription avec horodatage (nécessite `pip install faster-whisper`).
     Écrit <prefix>.srt, <prefix>.json (segments + mots) et <prefix>.captions.json
     (liste directement utilisable dans le champ "captions" d'une timeline).
@@ -216,6 +216,8 @@ def transcribe(path: str, out_prefix: str, model: str = "small", language: str |
                 state["words"].append({"start": round(pos + w.start, 3), "end": round(pos + w.end, 3),
                                        "word": w.word.strip()})
             _progress(pos + s.end - done0, total - done0, t0)
+            if on_progress and on_progress(min(1.0, (pos + s.end) / total)) is False:
+                raise Cancelled("Transcription annulée (reprise possible).")
         pos += dur
         state["done"] = pos
         with open(partial_path, "w", encoding="utf-8") as fh:
@@ -257,3 +259,31 @@ def transcribe(path: str, out_prefix: str, model: str = "small", language: str |
     return {"language": lang, "segments": len(segments), "captions": len(captions),
             "files": [out_prefix + ".txt", out_prefix + ".srt", out_prefix + ".json",
                       out_prefix + ".captions.json"]}
+
+
+def loudness(path: str, out_json: str | None = None, progress=None) -> dict:
+    """Volume sonore seconde par seconde (dB RMS). Sert à repérer les moments forts
+    (cris, rires, explosions) sans aucune IA. Renvoie {"step": 1.0, "rms": [...]}."""
+    info = probe(path)
+    if not info["has_audio"]:
+        raise ClaudeCutError("Ce fichier n'a pas d'audio.")
+    tmp = tempfile.mkdtemp(prefix="claudecut_loud_")
+    run_ffmpeg(["-i", os.path.abspath(path), "-vn", "-af",
+                "aresample=8000,asetnsamples=n=8000:p=0,astats=metadata=1:reset=1,"
+                "ametadata=print:key=lavfi.astats.Overall.RMS_level:file=loud.txt",
+                "-f", "null", "-"], cwd=tmp, progress=progress, total=info["duration"])
+    rms = []
+    with open(os.path.join(tmp, "loud.txt"), encoding="utf-8", errors="ignore") as fh:
+        for line in fh:
+            if "RMS_level=" in line:
+                v = line.split("=", 1)[1].strip()
+                try:
+                    x = float(v)
+                except ValueError:
+                    x = -90.0
+                rms.append(max(-90.0, x) if x == x else -90.0)  # NaN / -inf → -90
+    res = {"step": 1.0, "rms": [round(x, 1) for x in rms], "duration": info["duration"]}
+    if out_json:
+        with open(out_json, "w", encoding="utf-8") as fh:
+            json.dump(res, fh)
+    return res

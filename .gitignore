@@ -20,3 +20,6 @@ projets/**/music/
 *.mp3
 *.wav
 *.m4a
+
+# Projets de l’application (vidéos, analyses, exports)
+projets/

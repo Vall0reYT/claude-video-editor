@@ -128,6 +128,11 @@ def cmd_effects(a):
     print("  alias : " + ", ".join(f"{k}→{v}" for k, v in TRANSITION_ALIASES.items()))
 
 
+def cmd_app(a):
+    from .app.server import serve
+    serve(root=a.dir, port=a.port, open_browser=not a.no_browser)
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog="claudecut",
                                 description="Montage vidéo piloté par timeline JSON (FFmpeg).")
@@ -207,6 +212,12 @@ def build_parser():
     s.add_argument("--language", default=None, help="ex. fr (sinon détection automatique)")
     s.add_argument("--chunk", type=float, default=20, help="Taille des morceaux en minutes")
     s.set_defaults(fn=cmd_transcribe)
+
+    s = sub.add_parser("app", help="Ouvrir l'application de montage (interface web locale)")
+    s.add_argument("--dir", default="projets", help="Dossier des projets (défaut : projets)")
+    s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--no-browser", action="store_true", help="Ne pas ouvrir le navigateur")
+    s.set_defaults(fn=cmd_app)
 
     s = sub.add_parser("effects", help="Lister effets et transitions disponibles")
     s.set_defaults(fn=cmd_effects)
