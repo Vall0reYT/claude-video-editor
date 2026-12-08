@@ -42,8 +42,11 @@ sont relatifs au fichier timeline.
    `claudecut sheet rushes/X.mp4 -o analysis/X_sheet.png`, puis **ouvre l'image avec Read**.
    Chaque vignette porte un numéro et un timecode. Pour affiner un point d'entrée,
    `claudecut sheet rushes/X.mp4 --start 12 --end 18 --count 12` ou `claudecut frame rushes/X.mp4 14.5`.
-3. **Écouter** — interviews/vlogs : `claudecut transcribe rushes/X.mp4 -o analysis/X`
-   (texte horodaté au mot près) et/ou `claudecut silences rushes/X.mp4`.
+3. **Écouter** — interviews/vlogs/lives : `claudecut transcribe rushes/X.mp4 -o analysis/X --language fr`
+   puis **lis `analysis/X.txt`** (une ligne horodatée par phrase, idéal pour repérer les
+   moments forts d'une longue VOD) ; `analysis/X.json` donne le minutage au mot près pour
+   couper précisément. Longues vidéos : traitées par morceaux, reprise automatique si
+   interrompue (relancer la même commande). Aussi : `claudecut silences rushes/X.mp4`.
    Les plans : `claudecut scenes rushes/X.mp4`.
 4. **Écrire la timeline** — `timeline.json`. Choisir in/out à partir de ce que tu as vu/lu.
 5. **Valider** — `claudecut check timeline.json` : erreurs claires + position de chaque

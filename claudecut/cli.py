@@ -112,7 +112,7 @@ def cmd_autocut(a):
 def cmd_transcribe(a):
     from .analyze import transcribe
     prefix = a.output or os.path.splitext(a.file)[0]
-    _print(transcribe(a.file, prefix, model=a.model, language=a.language))
+    _print(transcribe(a.file, prefix, model=a.model, language=a.language, chunk_minutes=a.chunk))
 
 
 def cmd_effects(a):
@@ -204,7 +204,8 @@ def build_parser():
     s.add_argument("file")
     s.add_argument("-o", "--output", help="Préfixe des fichiers de sortie")
     s.add_argument("--model", default="small")
-    s.add_argument("--language", default=None)
+    s.add_argument("--language", default=None, help="ex. fr (sinon détection automatique)")
+    s.add_argument("--chunk", type=float, default=20, help="Taille des morceaux en minutes")
     s.set_defaults(fn=cmd_transcribe)
 
     s = sub.add_parser("effects", help="Lister effets et transitions disponibles")

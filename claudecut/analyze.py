@@ -140,23 +140,91 @@ def _srt_time(t: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
+def _load_audio_chunk(path: str, start: float, dur: float):
+    """Décode un morceau d'audio en 16 kHz mono float32 via FFmpeg (sans PyAV,
+    dont certaines versions sont incompatibles avec faster-whisper)."""
+    import numpy as np
+    cmd = ["ffmpeg", "-nostdin", "-loglevel", "error", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}",
+           "-i", path, "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"]
+    res = subprocess.run(cmd, capture_output=True)
+    if res.returncode != 0:
+        raise ClaudeCutError(f"Extraction audio impossible : {res.stderr.decode(errors='ignore')[-300:]}")
+    return np.frombuffer(res.stdout, np.int16).astype(np.float32) / 32768.0
+
+
+def _progress(done: float, total: float, t0: float) -> None:
+    import sys
+    import time
+    pct = min(100.0, 100.0 * done / total) if total else 100.0
+    el = time.time() - t0
+    eta = (el / done * (total - done)) if done > 0 else 0
+    bar = "█" * int(pct / 4) + "░" * (25 - int(pct / 4))
+    sys.stderr.write(f"\r  {bar} {pct:5.1f} %  {fmt_time(done)[:8]} / {fmt_time(total)[:8]}"
+                     f"  — reste ~{int(eta // 60)} min   ")
+    sys.stderr.flush()
+
+
 def transcribe(path: str, out_prefix: str, model: str = "small", language: str | None = None,
-               max_chars: int = 42) -> dict:
+               max_chars: int = 42, chunk_minutes: float = 20) -> dict:
     """Transcription avec horodatage (nécessite `pip install faster-whisper`).
     Écrit <prefix>.srt, <prefix>.json (segments + mots) et <prefix>.captions.json
-    (liste directement utilisable dans le champ "captions" d'une timeline)."""
+    (liste directement utilisable dans le champ "captions" d'une timeline).
+
+    Les longues vidéos sont traitées par morceaux de `chunk_minutes` ; la progression
+    est sauvegardée dans <prefix>.partial.json : si la transcription est interrompue,
+    relancer la même commande reprend là où elle s'était arrêtée."""
+    import sys
+    import time
     try:
         from faster_whisper import WhisperModel
     except ImportError:
         raise ClaudeCutError("Transcription indisponible : `pip install faster-whisper` "
                              "(ou `pip install -e .[transcribe]`).") from None
+    info = probe(path)
+    if not info["has_audio"]:
+        raise ClaudeCutError("Ce fichier n'a pas d'audio.")
+    total = info["duration"] or 0
+    chunk = max(60.0, chunk_minutes * 60)
+    os.makedirs(os.path.dirname(os.path.abspath(out_prefix)) or ".", exist_ok=True)
+
+    partial_path = out_prefix + ".partial.json"
+    state = {"source": os.path.abspath(path), "model": model, "language": language,
+             "done": 0.0, "segments": [], "words": []}
+    if os.path.exists(partial_path):
+        with open(partial_path, encoding="utf-8") as fh:
+            prev = json.load(fh)
+        if prev.get("source") == state["source"] and prev.get("model") == model:
+            state = prev
+            print(f"Reprise de la transcription à {fmt_time(state['done'])[:8]}.", file=sys.stderr)
+
+    print(f"Chargement du modèle « {model} » (téléchargé au premier lancement)...", file=sys.stderr)
     wm = WhisperModel(model, device="auto", compute_type="auto")
-    segs, meta = wm.transcribe(path, language=language, word_timestamps=True, vad_filter=True)
-    segments, words = [], []
-    for s in segs:
-        segments.append({"start": round(s.start, 3), "end": round(s.end, 3), "text": s.text.strip()})
-        for w in s.words or []:
-            words.append({"start": round(w.start, 3), "end": round(w.end, 3), "word": w.word.strip()})
+    t0 = time.time()
+    done0 = state["done"]
+    pos = state["done"]
+    while pos < total - 0.5:
+        dur = min(chunk, total - pos)
+        audio = _load_audio_chunk(path, pos, dur)
+        segs, meta = wm.transcribe(audio, language=state["language"], word_timestamps=True,
+                                   vad_filter=True)
+        if not state["language"]:
+            state["language"] = meta.language
+        for s in segs:
+            state["segments"].append({"start": round(pos + s.start, 3), "end": round(pos + s.end, 3),
+                                      "text": s.text.strip()})
+            for w in s.words or []:
+                state["words"].append({"start": round(pos + w.start, 3), "end": round(pos + w.end, 3),
+                                       "word": w.word.strip()})
+            _progress(pos + s.end - done0, total - done0, t0)
+        pos += dur
+        state["done"] = pos
+        with open(partial_path, "w", encoding="utf-8") as fh:
+            json.dump(state, fh, ensure_ascii=False)
+        _progress(pos - done0, total - done0, t0)
+    sys.stderr.write("\n")
+
+    segments, words = state["segments"], state["words"]
+    lang = state["language"]
     # Sous-titres courts (style réseaux sociaux) à partir des mots.
     captions, cur = [], None
     for w in words:
@@ -175,9 +243,17 @@ def transcribe(path: str, out_prefix: str, model: str = "small", language: str |
         for i, c in enumerate(captions, 1):
             fh.write(f"{i}\n{_srt_time(c['start'])} --> {_srt_time(c['end'])}\n{c['text']}\n\n")
     with open(out_prefix + ".json", "w", encoding="utf-8") as fh:
-        json.dump({"language": meta.language, "segments": segments, "words": words},
+        json.dump({"language": lang, "segments": segments, "words": words},
                   fh, indent=2, ensure_ascii=False)
     with open(out_prefix + ".captions.json", "w", encoding="utf-8") as fh:
         json.dump(captions, fh, indent=2, ensure_ascii=False)
-    return {"language": meta.language, "segments": len(segments), "captions": len(captions),
-            "files": [out_prefix + ".srt", out_prefix + ".json", out_prefix + ".captions.json"]}
+    # Version texte lisible (une ligne par phrase, horodatée) : c'est le fichier que
+    # Claude lit pour repérer les moments forts d'une longue vidéo.
+    with open(out_prefix + ".txt", "w", encoding="utf-8") as fh:
+        for sg in segments:
+            fh.write(f"[{fmt_time(sg['start'])[:8]}] {sg['text']}\n")
+    if os.path.exists(partial_path):
+        os.remove(partial_path)
+    return {"language": lang, "segments": len(segments), "captions": len(captions),
+            "files": [out_prefix + ".txt", out_prefix + ".srt", out_prefix + ".json",
+                      out_prefix + ".captions.json"]}

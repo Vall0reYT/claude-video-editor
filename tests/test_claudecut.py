@@ -123,3 +123,52 @@ def test_special_paths(media, tmp_path):
     assert probe(out)["duration"] == pytest.approx(2.0, abs=0.15)
     sheet = analyze.contact_sheet(str(d / "a.mp4"), str(d / "sheet.png"), count=2, cols=2)
     assert os.path.exists(sheet["image"])
+
+
+def test_transcribe_chunks_and_resume(media, tmp_path, monkeypatch):
+    """Transcription par morceaux, sans PyAV : faux modèle qui renvoie un mot par morceau."""
+    import sys
+    import types
+
+    import numpy as np
+
+    calls = []
+
+    class W:
+        def __init__(self, s, e, w):
+            self.start, self.end, self.word = s, e, w
+
+    class Seg:
+        def __init__(self, s, e, t):
+            self.start, self.end, self.text = s, e, t
+            self.words = [W(s, e, t)]
+
+    class FakeModel:
+        def __init__(self, *a, **k):
+            pass
+
+        def transcribe(self, audio, **k):
+            assert isinstance(audio, np.ndarray) and audio.dtype == np.float32
+            calls.append(len(audio) / 16000)
+            return iter([Seg(0.5, 1.0, f"mot{len(calls)}")]), types.SimpleNamespace(language="fr")
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeModel))
+    prefix = str(tmp_path / "t")
+    res = analyze.transcribe(str(media / "talk.mp4"), prefix, chunk_minutes=1 / 20)  # morceaux de 3 s → plancher 60 s
+    assert res["language"] == "fr" and len(calls) == 1
+    # Forcer de vrais morceaux : plancher contourné en appelant avec une vidéo longue simulée
+    monkeypatch.setattr(analyze, "probe", lambda p: {"duration": 150.0, "has_audio": True})
+    calls.clear()
+    res = analyze.transcribe(str(media / "talk.mp4"), prefix, chunk_minutes=1)
+    assert len(calls) == 3  # 60 + 60 + 30 s
+    data = json.load(open(prefix + ".json"))
+    assert [w["start"] for w in data["words"]] == [0.5, 60.5, 120.5]
+    txt = open(prefix + ".txt", encoding="utf-8").read()
+    assert "[00:01:00] mot2" in txt
+    assert not os.path.exists(prefix + ".partial.json")
+    # Reprise : un fichier partiel à 120 s ne relance que le dernier morceau
+    json.dump({"source": os.path.abspath(str(media / "talk.mp4")), "model": "small", "language": "fr",
+               "done": 120.0, "segments": [], "words": []}, open(prefix + ".partial.json", "w"))
+    calls.clear()
+    analyze.transcribe(str(media / "talk.mp4"), prefix, chunk_minutes=1)
+    assert len(calls) == 1
