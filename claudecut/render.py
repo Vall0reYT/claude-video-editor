@@ -185,8 +185,8 @@ class Renderer:
         s = o["start"]
         e = o["end"] if o["end"] is not None else self.total
         fade = float(o.get("fade", 0.3))
-        txt_path = os.path.join(self.workdir, f"text_{uid}.txt")
-        with open(txt_path, "w", encoding="utf-8") as fh:
+        txt_name = f"text_{uid}.txt"  # relatif : FFmpeg tourne dans self.workdir
+        with open(os.path.join(self.workdir, txt_name), "w", encoding="utf-8") as fh:
             fh.write(str(o["text"]))
         font = o.get("font") or default_font()
         size = int(round(float(o.get("size", 64)) * self.k))
@@ -195,7 +195,7 @@ class Renderer:
         if o.get("slide") and fade > 0:
             y = f"{y}+{int(40 * self.k)}*(1-min(1,max(0,(t-{s:.3f})/{fade:.3f})))"
         parts = [
-            f"textfile={txt_path}", "expansion=none", f"fontsize={size}",
+            f"textfile={txt_name}", "expansion=none", f"fontsize={size}",
             f"fontcolor={color}", f"x='{x}'", f"y='{y}'",
             f"line_spacing={int(size * 0.2)}",
             f"enable='between(t,{s:.3f},{e:.3f})'",
@@ -369,7 +369,7 @@ class Renderer:
         a = self.chain(a, afx + [AFMT, f"atrim=duration={self.total:.3f}"], "aout")
 
         out = self.tl["output"]
-        path = out_path or out["path"]
+        path = os.path.abspath(out_path or out["path"])
         ext = os.path.splitext(path)[1].lower()
         args = []
         for inp in self.inputs:
@@ -404,10 +404,11 @@ def render(tl: dict, out_path: str | None = None, preview: bool = False, scale: 
     args = r.build(out_path, preview=preview, range_start=range_start, range_end=range_end)
     path = args[-1]
     if dry_run:
-        return "ffmpeg -y " + " ".join(shlex.quote(a) for a in args)
+        return (f"cd {shlex.quote(r.workdir)} && ffmpeg -y "
+                + " ".join(shlex.quote(a) for a in args))
     os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
     try:
-        run_ffmpeg(args, verbose=verbose)
+        run_ffmpeg(args, verbose=verbose, cwd=r.workdir)
     except ClaudeCutError as e:
         raise ClaudeCutError(f"{e}\n\nAstuce : `claudecut render <timeline> --dry-run` affiche la "
                              "commande FFmpeg complète pour diagnostiquer.") from None

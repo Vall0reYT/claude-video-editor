@@ -130,11 +130,11 @@ def default_font() -> str | None:
     return None
 
 
-def run_ffmpeg(args: list[str], verbose: bool = False) -> subprocess.CompletedProcess:
+def run_ffmpeg(args: list[str], verbose: bool = False, cwd: str | None = None) -> subprocess.CompletedProcess:
     cmd = ["ffmpeg", "-hide_banner", "-y"] + args
     if not verbose:
         cmd[1:1] = ["-loglevel", "error", "-stats"]
-    res = subprocess.run(cmd, capture_output=not verbose, text=True)
+    res = subprocess.run(cmd, capture_output=not verbose, text=True, cwd=cwd)
     if res.returncode != 0:
         err = (res.stderr or "").strip().splitlines()
         tail = "\n".join(l if len(l) < 400 else l[:400] + " …" for l in err[-12:])
@@ -143,11 +143,13 @@ def run_ffmpeg(args: list[str], verbose: bool = False) -> subprocess.CompletedPr
 
 
 def safe_filter_path(path: str, workdir: str, name: str) -> str:
-    """Copie un fichier (LUT, sous-titres, texte...) vers un chemin sans caractères
-    spéciaux, utilisable sans échappement dans un filtergraph FFmpeg."""
+    """Copie un fichier (LUT, sous-titres, police...) dans `workdir` sous un nom simple
+    et renvoie ce NOM seul. FFmpeg doit être lancé avec cwd=workdir : ainsi aucun
+    chemin (ex. « C:\\... » sous Windows, dont le « : » casse les filtres) n'apparaît
+    dans le filtergraph."""
     if not os.path.exists(path):
         raise ClaudeCutError(f"Fichier introuvable : {path}")
     ext = os.path.splitext(path)[1]
-    dst = os.path.join(workdir, f"{name}{ext}")
-    shutil.copyfile(path, dst)
-    return dst.replace("\\", "/")
+    fname = f"{name}{ext}"
+    shutil.copyfile(path, os.path.join(workdir, fname))
+    return fname

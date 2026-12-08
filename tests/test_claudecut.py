@@ -1,6 +1,7 @@
 """Tests de bout en bout : génèrent des médias synthétiques avec FFmpeg puis rendent."""
 
 import json
+import os
 import shutil
 import subprocess
 
@@ -101,3 +102,24 @@ def test_analysis(media, tmp_path):
     assert tl["duration"] < 7.5
     sheet = analyze.contact_sheet(str(media / "a.mp4"), str(tmp_path / "s.png"), count=4, cols=2)
     assert len(sheet["timestamps"]) == 4
+
+
+def test_special_paths(media, tmp_path):
+    """Chemins avec « : », espaces, apostrophes (ex. C:\\ sous Windows) : textes, police,
+    LUT et sous-titres ne doivent jamais apparaître tels quels dans le filtergraph."""
+    d = tmp_path / "dossier: l'été [2026]"
+    d.mkdir()
+    shutil.copy(media / "a.mp4", d / "a.mp4")
+    lut = ["LUT_3D_SIZE 2"] + [f"{r} {g} {b}" for b in (0, 1) for g in (0, 1) for r in (0, 1)]
+    (d / "id.cube").write_text("\n".join(lut) + "\n")
+    (d / "s.srt").write_text("1\n00:00:00,000 --> 00:00:01,500\nBonjour : test\n")
+    tl = load(write_tl(d, {
+        "output": {"path": "out.mp4", "width": 320, "height": 180, "fps": 25},
+        "clips": [{"source": "a.mp4", "out": 2, "effects": [{"type": "lut", "file": "id.cube"}]}],
+        "overlays": [{"type": "text", "text": "Titre : 50% l'été", "end": 1}],
+        "subtitles": {"file": "s.srt"},
+    }))
+    out = render(tl)
+    assert probe(out)["duration"] == pytest.approx(2.0, abs=0.15)
+    sheet = analyze.contact_sheet(str(d / "a.mp4"), str(d / "sheet.png"), count=2, cols=2)
+    assert os.path.exists(sheet["image"])

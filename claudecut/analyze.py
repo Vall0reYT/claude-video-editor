@@ -32,6 +32,7 @@ def contact_sheet(path: str, out: str, count: int = 12, cols: int = 4, width: in
                   start: float = 0.0, end: float | None = None) -> dict:
     """Planche contact : `count` images régulièrement espacées, horodatées.
     Renvoie les timestamps utilisés (pour que Claude puisse s'y référer)."""
+    path, out = os.path.abspath(path), os.path.abspath(out)
     info = probe(path)
     dur = info["duration"] or 0
     end = min(end, dur) if end else dur
@@ -42,8 +43,8 @@ def contact_sheet(path: str, out: str, count: int = 12, cols: int = 4, width: in
     tmp = tempfile.mkdtemp(prefix="claudecut_sheet_")
     font = default_font()
     for i, t in enumerate(times):
-        label = os.path.join(tmp, f"label_{i}.txt")
-        with open(label, "w") as fh:
+        label = f"label_{i}.txt"  # relatif : FFmpeg tourne dans tmp
+        with open(os.path.join(tmp, label), "w", encoding="utf-8") as fh:
             fh.write(f"#{i}  {fmt_time(t)}")
         vf = f"scale={width}:-2"
         dt = [f"textfile={label}", "expansion=none", "fontsize=20", "fontcolor=white",
@@ -52,11 +53,11 @@ def contact_sheet(path: str, out: str, count: int = 12, cols: int = 4, width: in
             dt.insert(0, f"fontfile={safe_filter_path(font, tmp, 'font')}")
         vf += ",drawtext=" + ":".join(dt)
         run_ffmpeg(["-ss", f"{t:.3f}", "-i", path, "-frames:v", "1", "-vf", vf,
-                    os.path.join(tmp, f"f_{i:03d}.png")])
+                    f"f_{i:03d}.png"], cwd=tmp)
     rows = (count + cols - 1) // cols
     os.makedirs(os.path.dirname(os.path.abspath(out)) or ".", exist_ok=True)
-    run_ffmpeg(["-framerate", "1", "-i", os.path.join(tmp, "f_%03d.png"),
-                "-vf", f"tile={cols}x{rows}:padding=4:margin=4", "-frames:v", "1", out])
+    run_ffmpeg(["-framerate", "1", "-i", "f_%03d.png",
+                "-vf", f"tile={cols}x{rows}:padding=4:margin=4", "-frames:v", "1", out], cwd=tmp)
     return {"image": out, "timestamps": [round(t, 3) for t in times], "duration": dur}
 
 

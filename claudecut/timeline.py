@@ -87,7 +87,10 @@ def normalize(data: dict, base: str) -> dict:
         subs = dict(subs)
         subs["file"] = _abs(base, subs.get("file"))
     tl["subtitles"] = subs
-    tl["master"] = dict(data.get("master") or {})
+    master = dict(data.get("master") or {})
+    master["effects"] = _resolve_effect_files(master.get("effects"), base)
+    master["audio_effects"] = _resolve_effect_files(master.get("audio_effects"), base)
+    tl["master"] = master
     _compute_positions(tl)
     return tl
 
@@ -147,6 +150,8 @@ def _norm_clip(c, i, base) -> dict:
     c["volume"] = float(c.get("volume", 1.0))
     c["mute"] = bool(c.get("mute", False))
 
+    c["effects"] = _resolve_effect_files(c.get("effects"), base)
+    c["audio_effects"] = _resolve_effect_files(c.get("audio_effects"), base)
     for e in c.get("effects") or []:
         name = e if isinstance(e, str) else e.get("type")
         if name not in VIDEO_EFFECTS:
@@ -169,6 +174,16 @@ def _norm_clip(c, i, base) -> dict:
         tr["duration"] = float(tr.get("duration", 0.5))
     c["transition"] = tr
     return c
+
+
+def _resolve_effect_files(effects, base):
+    """Rend absolus les chemins « file » des effets (ex. LUT .cube)."""
+    out = []
+    for e in effects or []:
+        if isinstance(e, dict) and e.get("file"):
+            e = dict(e, file=_abs(base, e["file"]))
+        out.append(e)
+    return out
 
 
 def _norm_overlay(o, i, base) -> dict:
@@ -216,6 +231,7 @@ def _norm_audio(a, i, base) -> dict:
     a["fade_out"] = float(a.get("fade_out", 0))
     a["loop"] = bool(a.get("loop", False))
     a["duck"] = bool(a.get("duck", False))
+    a["effects"] = _resolve_effect_files(a.get("effects"), base)
     return a
 
 

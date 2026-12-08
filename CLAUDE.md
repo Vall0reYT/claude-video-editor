@@ -15,6 +15,11 @@ pip install -e .            # aucune dépendance Python, FFmpeg requis
 pip install -e .[transcribe] # optionnel : transcription / sous-titres auto (faster-whisper)
 ```
 
+Si la commande `claudecut` n'est pas reconnue (fréquent sous Windows quand le dossier
+Scripts de Python n'est pas dans le PATH), utilise `python -m claudecut ...` à la place :
+c'est strictement équivalent. Sous Windows/PowerShell, utilise des chemins avec `\` ou `/`
+indifféremment ; dans la timeline JSON, préfère `/`.
+
 ## Organisation d'un projet
 
 ```
