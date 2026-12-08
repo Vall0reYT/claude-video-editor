@@ -1,0 +1,23 @@
+{
+  "output": { "path": "export/reel.mp4", "width": 1080, "height": 1920, "fps": 30 },
+  "clips": [
+    { "source": "rushes/plan_a.mp4", "in": 0, "out": 3, "fit": "cover",
+      "effects": [{ "type": "zoom", "from": 1.0, "to": 1.2 }, { "type": "fade_in", "duration": 0.3 }] },
+    { "source": "rushes/vertical.mp4", "in": 1, "out": 4, "fit": "cover", "transition": { "type": "zoomin", "duration": 0.4 } },
+    { "source": "rushes/plan_b.mp4", "in": 0, "out": 3, "fit": "cover", "speed": 1.5,
+      "effects": [{ "type": "color", "saturation": 1.4, "contrast": 1.1 }],
+      "transition": { "type": "slideup", "duration": 0.4 } }
+  ],
+  "overlays": [
+    { "type": "text", "text": "3 ASTUCES\nDE MONTAGE", "start": 0.2, "end": 2.6, "position": "top",
+      "size": 110, "outline": 6, "fade": 0.25, "slide": true },
+    { "type": "image", "source": "assets/logo.png", "position": "bottom-right", "width": 200, "opacity": 0.9 }
+  ],
+  "captions_style": { "size": 72, "position": { "x": "(w-tw)/2", "y": "h*0.68" }, "box": false, "outline": 6, "color": "yellow" },
+  "captions": [
+    { "text": "Coupe sur le rythme", "start": 2.8, "end": 4.8 },
+    { "text": "Recadrage auto 9:16", "start": 4.9, "end": 6.6 }
+  ],
+  "audio": [{ "source": "music/musique.mp3", "volume": 0.5, "fade_out": 1 }],
+  "master": { "normalize": true }
+}

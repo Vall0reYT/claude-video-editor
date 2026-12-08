@@ -1,0 +1,22 @@
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# Médias : on ne versionne ni les rushes ni les rendus
+export/
+analysis/
+examples/demo/rushes/
+examples/demo/music/
+examples/demo/assets/
+projets/**/rushes/
+projets/**/music/
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.mp3
+*.wav
+*.m4a

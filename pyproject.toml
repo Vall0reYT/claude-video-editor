@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "claudecut"
+version = "0.1.0"
+description = "Montage vidéo piloté par une timeline JSON, pensé pour être utilisé par Claude. Rendu via FFmpeg."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = []
+
+[project.optional-dependencies]
+transcribe = ["faster-whisper>=1.0"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+claudecut = "claudecut.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["claudecut*"]

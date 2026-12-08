@@ -1,0 +1,103 @@
+"""Tests de bout en bout : génèrent des médias synthétiques avec FFmpeg puis rendent."""
+
+import json
+import shutil
+import subprocess
+
+import pytest
+
+from claudecut import analyze
+from claudecut.render import render
+from claudecut.timeline import load
+from claudecut.utils import ClaudeCutError, parse_time, probe
+
+pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="FFmpeg requis")
+
+
+def ff(*args):
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", *args], check=True)
+
+
+@pytest.fixture(scope="module")
+def media(tmp_path_factory):
+    d = tmp_path_factory.mktemp("media")
+    ff("-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=6", "-f", "lavfi", "-i", "sine=f=440:d=6",
+       "-shortest", "-c:v", "libx264", "-c:a", "aac", str(d / "a.mp4"))
+    ff("-f", "lavfi", "-i", "testsrc=s=360x640:r=30:d=5", "-c:v", "libx264", str(d / "b.mp4"))
+    ff("-f", "lavfi", "-i", "sine=f=330:d=20", str(d / "music.mp3"))
+    ff("-f", "lavfi", "-i", "color=c=red:s=200x100", "-frames:v", "1", str(d / "logo.png"))
+    ff("-f", "lavfi", "-i", "testsrc=s=320x240:r=25:d=8", "-f", "lavfi", "-i",
+       "aevalsrc='if(between(t,0,2)+between(t,4,8),0.4*sin(2*PI*300*t),0)':d=8",
+       "-c:v", "libx264", "-c:a", "aac", str(d / "talk.mp4"))
+    return d
+
+
+def write_tl(d, data, name="tl.json"):
+    p = d / name
+    p.write_text(json.dumps(data))
+    return str(p)
+
+
+def test_parse_time():
+    assert parse_time(5) == 5.0
+    assert parse_time("01:30") == 90.0
+    assert parse_time("00:01:02.5") == 62.5
+
+
+def test_full_render(media):
+    tl_path = write_tl(media, {
+        "output": {"path": "out/full.mp4", "width": 640, "height": 360, "fps": 25},
+        "clips": [
+            {"color": "black", "duration": 1},
+            {"source": "a.mp4", "in": 1, "out": 4, "effects": ["cinematic", {"type": "zoom"}],
+             "transition": {"type": "fade", "duration": 0.5}},
+            {"source": "b.mp4", "out": 4, "speed": 2, "effects": ["grayscale"],
+             "transition": "wipeleft"},
+        ],
+        "overlays": [
+            {"type": "text", "text": "Titre : l'été, 100% \"test\"", "start": 0, "end": 2, "slide": True},
+            {"type": "image", "source": "logo.png", "start": 1, "width": 120, "fade": 0.2},
+            {"type": "video", "source": "a.mp4", "start": 2, "end": 3, "width": 200, "audio": True},
+        ],
+        "audio": [{"source": "music.mp3", "volume": 0.3, "fade_out": 1, "duck": True}],
+        "captions": [{"text": "Bonjour", "start": 0.5, "end": 1.5}],
+        "master": {"normalize": True},
+    })
+    tl = load(tl_path)
+    # 1 + 3 + 2 - 0.5 - 0.5
+    assert tl["duration"] == pytest.approx(5.0)
+    out = render(tl)
+    info = probe(out)
+    assert info["width"] == 640 and info["height"] == 360
+    assert info["has_audio"]
+    assert info["duration"] == pytest.approx(5.0, abs=0.15)
+
+
+def test_preview_scale(media):
+    tl = load(write_tl(media, {"output": {"path": "out/p.mp4", "width": 1280, "height": 720},
+                               "clips": [{"source": "a.mp4", "out": 2}]}))
+    out = render(tl, out_path=str(media / "out/p_prev.mp4"), preview=True)
+    assert probe(out)["width"] == 640
+
+
+def test_validation_errors(media):
+    with pytest.raises(ClaudeCutError, match="dépasse"):
+        load(write_tl(media, {"clips": [{"source": "a.mp4", "out": 60}]}))
+    with pytest.raises(ClaudeCutError, match="Transition inconnue"):
+        load(write_tl(media, {"clips": [{"source": "a.mp4"}, {"source": "a.mp4", "transition": "nope"}]}))
+    with pytest.raises(ClaudeCutError, match="effet vidéo inconnu"):
+        load(write_tl(media, {"clips": [{"source": "a.mp4", "effects": ["nope"]}]}))
+    with pytest.raises(ClaudeCutError, match="trop longue"):
+        load(write_tl(media, {"clips": [{"source": "a.mp4", "out": 1},
+                                        {"source": "a.mp4", "transition": {"type": "fade", "duration": 2}}]}))
+
+
+def test_analysis(media, tmp_path):
+    sil = analyze.silences(str(media / "talk.mp4"))
+    assert len(sil) == 1 and sil[0]["start"] == pytest.approx(2.0, abs=0.1)
+    res = analyze.autocut(str(media / "talk.mp4"), str(media / "auto.json"))
+    assert res["segments"] == 2
+    tl = load(str(media / "auto.json"))
+    assert tl["duration"] < 7.5
+    sheet = analyze.contact_sheet(str(media / "a.mp4"), str(tmp_path / "s.png"), count=4, cols=2)
+    assert len(sheet["timestamps"]) == 4
